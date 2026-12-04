@@ -28,7 +28,7 @@
     custom: store.get('custom', []),
     hideCollected: store.get('hideCollected', false),
     showLabels: store.get('showLabels', true),
-    tiles: store.get('tiles', 'day'),
+    tiles: store.get('tileStyle', CFG.defaultTiles),
     openGroups: new Set(store.get('openGroups', [])),
     query: '',
     addMode: false
@@ -39,31 +39,57 @@
   $('#src-link').href = CFG.sourceRepo;
 
   // ---------- map ----------
-  const tileUrl = style => `${SRC}tiles/${style}/{z}/{x}/{y}`;
+  const STYLES = CFG.tileStyles;
+  if (!STYLES[state.tiles]) state.tiles = CFG.defaultTiles;
+
+  // MapLibre asks for "gta6tiles://<style>/{z}/{x}/{y}"; this loader maps that onto the real tile set
+  // (MapLibre zoom z == tile-set zoom z-2, because the world is 4x4 tiles at the tile set's zoom 0)
+  // and tries the primary URL, a retry, then the fallback URL.
+  const fill = (tpl, z, x, y) => tpl.replace(/\{z\}/g, String(z)).replace('{x}', x).replace('{y}', y);
+  maplibregl.addProtocol('gta6tiles', async (params, abort) => {
+    const [key, z, x, y] = params.url.replace('gta6tiles://', '').split('/');
+    const st = STYLES[key];
+    if (!st) throw new Error('Unknown tile style ' + key);
+    const urls = [fill(st.url, z - 2, x, y)];
+    urls.push(st.fallback ? fill(st.fallback, z - 2, x, y) : urls[0]);
+    let lastErr;
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, { signal: abort.signal });
+        if (r.ok) return { data: await r.arrayBuffer() };
+        lastErr = new Error(`HTTP ${r.status}`);
+        if (r.status === 404) break; // tile doesn't exist (open sea)
+      } catch (e) {
+        if (abort.signal.aborted) throw e;
+        lastErr = e;
+      }
+    }
+    throw lastErr;
+  });
+
+  const tileSource = key => ({
+    type: 'raster',
+    tiles: [`gta6tiles://${key}/{z}/{x}/{y}`],
+    tileSize: 256,
+    minzoom: 2,
+    maxzoom: STYLES[key].maxzoom + 2,
+    attribution: `${STYLES[key].attribution} · Data: <a href="${CFG.sourceRepo}" target="_blank" rel="noopener">${CFG.sourceName}</a> (CC BY 4.0) · Game world © Rockstar Games`
+  });
+  const tileLayer = { id: 'tiles', type: 'raster', source: 'tiles', paint: { 'raster-fade-duration': 150 } };
+
   const map = new maplibregl.Map({
     container: 'map',
     style: {
       version: 8,
-      sources: {
-        tiles: {
-          type: 'raster', tiles: [tileUrl(state.tiles)], tileSize: 256, minzoom: 2, maxzoom: 7,
-          attribution: `<a href="${CFG.sourceRepo}" target="_blank" rel="noopener">${CFG.sourceName}</a> (CC BY 4.0) · Game world © Rockstar Games`
-        }
-      },
+      sources: { tiles: tileSource(state.tiles) },
       layers: [
-        { id: 'bg', type: 'background', paint: { 'background-color': '#7fb6c9' } },
-        { id: 'tiles', type: 'raster', source: 'tiles', paint: { 'raster-fade-duration': 150 } }
+        { id: 'bg', type: 'background', paint: { 'background-color': STYLES[state.tiles].background } },
+        tileLayer
       ]
-    },
-    // MapLibre zoom z == source zoom z-2; the source names tiles "{z},{y},{x}.webp".
-    transformRequest: url => {
-      const m = url.match(/\/tiles\/(day|night)\/(\d+)\/(\d+)\/(\d+)$/);
-      if (m) { const z = m[2] - 2; return { url: `${SRC}tiles/${m[1]}/${z}/${z},${m[4]},${m[3]}.webp` }; }
-      return undefined;
     },
     bounds: [toLL(170, 790), toLL(640, 200)],
     maxBounds: [toLL(60, 900), toLL(760, 90)],
-    minZoom: 2.5,
+    minZoom: 2,
     maxZoom: 9.5,
     renderWorldCopies: false,
     dragRotate: false,
@@ -362,17 +388,28 @@
   showLabels.addEventListener('change', () => { state.showLabels = showLabels.checked; store.set('showLabels', state.showLabels); applyLabels(); });
   applyLabels();
 
-  const segBtns = document.querySelectorAll('[data-tiles]');
-  const paintSeg = () => segBtns.forEach(b => b.classList.toggle('on', b.dataset.tiles === state.tiles));
-  segBtns.forEach(b => b.addEventListener('click', () => {
-    state.tiles = b.dataset.tiles;
-    store.set('tiles', state.tiles);
-    map.getSource('tiles').setTiles([tileUrl(state.tiles)]);
-    document.body.classList.toggle('night', state.tiles === 'night');
+  const seg = $('#tile-styles');
+  for (const [key, st] of Object.entries(STYLES)) {
+    const b = document.createElement('button');
+    b.dataset.tiles = key;
+    b.textContent = st.label;
+    b.addEventListener('click', () => setTileStyle(key));
+    seg.appendChild(b);
+  }
+  const paintSeg = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tiles === state.tiles));
+  function setTileStyle(key) {
+    if (key === state.tiles) return;
+    state.tiles = key;
+    store.set('tileStyle', key);
+    // Tile sets differ in max zoom, so the source is replaced rather than just re-pointed.
+    map.removeLayer('tiles');
+    map.removeSource('tiles');
+    map.addSource('tiles', tileSource(key));
+    map.addLayer(tileLayer, map.getLayer('pins') ? 'pins' : undefined);
+    map.setPaintProperty('bg', 'background-color', STYLES[key].background);
     paintSeg();
-  }));
+  }
   paintSeg();
-  document.body.classList.toggle('night', state.tiles === 'night');
 
   $('#reset').addEventListener('click', () => {
     if (!confirm('Reset all collected progress?')) return;

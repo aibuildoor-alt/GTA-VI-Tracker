@@ -8,6 +8,35 @@ window.MAP_CONFIG = {
   sourceName: 'Open GTA 6 Map',
   sourceRepo: 'https://github.com/fbritoferreira/gta6',
 
+  // Map styles. Both tile sets use the same grid: 4x4 tiles of the 32768-unit game world at their zoom 0,
+  // named "{z}/{z},{y},{x}". `maxzoom` is the tile set's own deepest zoom.
+  tileStyles: {
+    realistic: {
+      label: '🗺 Realistic',
+      url: 'https://cdn.jsdelivr.net/gh/rolux/gtadb.org@main/maps/tiles/6/day/{z}/{z},{y},{x}.jpg',
+      // jsDelivr occasionally answers 403 for tiles it hasn't cached yet; fall back to GitHub.
+      fallback: 'https://raw.githubusercontent.com/rolux/gtadb.org/main/maps/tiles/6/day/{z}/{z},{y},{x}.jpg',
+      maxzoom: 6,
+      background: '#5f7f9c',
+      attribution: '<a href="https://map.gtadb.org" target="_blank" rel="noopener">GTA VI Map Tiles</a> (CC BY 4.0)'
+    },
+    day: {
+      label: '☀ Day',
+      url: 'https://fbritoferreira.github.io/gta6/tiles/day/{z}/{z},{y},{x}.webp',
+      maxzoom: 5,
+      background: '#7fb6c9',
+      attribution: 'Tiles: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)'
+    },
+    night: {
+      label: '☾ Night',
+      url: 'https://fbritoferreira.github.io/gta6/tiles/night/{z}/{z},{y},{x}.webp',
+      maxzoom: 5,
+      background: '#0b1a2a',
+      attribution: 'Tiles: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)'
+    }
+  },
+  defaultTiles: 'realistic',
+
   // Featured categories: listed first and shown by default.
   // Each pin goes into the FIRST featured category whose `match` returns true;
   // everything else goes into its own kind from the source's categories.json.

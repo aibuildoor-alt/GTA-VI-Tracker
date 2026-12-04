@@ -52,10 +52,7 @@
 
     <section>
       <h2>Options</h2>
-      <div class="segmented" role="group" aria-label="Map style">
-        <button data-tiles="day" class="on">☀ Day</button>
-        <button data-tiles="night">☾ Night</button>
-      </div>
+      <div class="segmented" id="tile-styles" role="group" aria-label="Map style"></div>
       <label class="switch"><input id="hide-collected" type="checkbox"><span></span>Hide collected</label>
       <label class="switch"><input id="show-labels" type="checkbox" checked><span></span>Show area names</label>
     </section>
@@ -71,7 +68,8 @@
     </section>
 
     <footer>
-      Location data &amp; map tiles: <a id="src-link" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0), community-sourced.
+      Location data &amp; Day/Night tiles: <a id="src-link" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0), community-sourced.
+      Realistic tiles: <a href="https://map.gtadb.org" target="_blank" rel="noopener">GTA VI Map Tiles</a> (CC BY 4.0).
       Game world © Rockstar Games. Fan-made, not affiliated with Rockstar Games.
       Built with <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>.
     </footer>
