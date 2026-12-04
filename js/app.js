@@ -100,7 +100,11 @@
   map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
-  const popup = new maplibregl.Popup({ offset: 16, maxWidth: '320px', closeOnClick: false, focusAfterOpen: false });
+  // Blips are anchored at their pointer tip, so popups sit above the icon.
+  const popup = new maplibregl.Popup({
+    offset: { top: [0, 6], bottom: [0, -34], left: [16, -18], right: [-16, -18], 'top-left': [10, 6], 'top-right': [-10, 6], 'bottom-left': [10, -34], 'bottom-right': [-10, -34] },
+    maxWidth: '320px', closeOnClick: false, focusAfterOpen: false
+  });
   popup.on('close', () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); });
 
   // ---------- data model ----------
@@ -110,26 +114,130 @@
 
   function addCat(c) { if (!cats.has(c.id)) cats.set(c.id, { count: 0, ...c }); return cats.get(c.id); }
 
-  function makeIcon(colour, emoji) {
-    const size = 64, cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const g = cv.getContext('2d');
-    g.beginPath(); g.arc(32, 32, 29, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(0,0,0,.45)'; g.fill();
-    g.beginPath(); g.arc(32, 31, 27, 0, Math.PI * 2);
-    g.fillStyle = colour; g.fill();
-    g.lineWidth = 4; g.strokeStyle = '#ffffff'; g.stroke();
-    g.font = '30px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(emoji || '•', 32, 34);
-    return g.getImageData(0, 0, size, size);
+  // ---------- icons (GTA-style map blips) ----------
+  // Most blips are the source's CC BY 4.0 pin icons (56x64, speech-bubble shape).
+  // Types without one get a blip drawn here in the same style.
+  const PIN_W = 56, PIN_H = 64;
+  let PIN_TYPES = new Set();
+  const pinImgUrl = t => `${SRC}icons/pins/${t}.webp`;
+  const slug = s => String(s || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  const TYPE_ALIAS = {
+    'clothes-shop': 'clothing', 'shoe-shop': 'footwear', 'hair-salon': 'haircut', 'tattoo-parlour': 'tattoo',
+    'mod-shop': 'garage', 'parking-garage': 'garage', 'phone-store': 'electronics',
+    'cafe-and-takeout': 'street-food', 'cafe-takeout': 'street-food', 'food-and-drink': 'street-food',
+    'station': 'public-transport', 'airport': 'public-transport', 'helipad': 'public-transport', 'ferry': 'marina',
+    'car-meet': 'standout-vehicle', 'wyman-car': 'standout-vehicle',
+    'easter-egg': 'landmark', 'city-town': 'landmark', 'shipwreck': 'treasure',
+    'waink-noflusher': 'waink-curiosity', 'gang-compound': 'gang-operation', 'parachuting': 'base-jump',
+    'comics': 'magazine', 'comic': 'magazine', 'style-magazine': 'magazine',
+    'clothing-pickups': 'clothing', 'armor-spawn': 'weapon-spawn', 'basketball-hoop': 'basketball', 'fishing-spot': 'fishing'
+  };
+  const KIND_PIN = {
+    weapon: 'weapon-spawn', card: 'collectible-card', hoop: 'basketball', fishing: 'fishing', basejump: 'base-jump',
+    magazine: 'magazine', playlist: 'playlist', bottle: 'message-bottle', mural: 'mural', gang: 'gang-operation',
+    food: 'street-food', transport: 'public-transport', package: 'hidden-package', bridge: 'under-the-bridge',
+    knife: 'knife-flight', stunt: 'stunt-jump', race: 'race', drone: 'drone-race', range: 'shooting-range',
+    towatm: 'towable-atm', payday: 'payday-loan', event: 'random-event', bookswap: 'book-swap',
+    streetart: 'ahol-street-art', waink: 'waink-landmark', safehouse: 'safehouse', fence: 'fence',
+    treasure: 'treasure', meteorite: 'meteorite', arcade: 'arcade', hunting: 'hunting', safe: 'safe',
+    vehicle: 'standout-vehicle', store: 'convenience-store', smash: 'smash-n-grab', bank: 'bank',
+    building: 'landmark', civic: 'landmark', leisure: 'landmark'
+  };
+  // Hand-drawn blips: [fill colour, glyph as an SVG path on a 24x24 grid]
+  const CUSTOM = {
+    'flamingo': ['#ff5fa2', 'M9 2.5a2.2 2.2 0 1 1 0 4.4c-.6 0-1 .3-1 1 0 1.6 2.6 2.4 2.6 5 0 .4 0 .7-.1 1 .8-.3 1.8-.5 2.8-.5 3.4 0 6.2 1.6 6.2 3.6 0 1.4-1.4 2.6-3.4 3.1L14 19v3h-1.3v-3.1l-1.4.1c-2.4 0-4.4-1-5.3-2.4 1.6.1 3-.5 3.6-1.6.3-.5.4-1 .4-1.6 0-1.9-2.6-2.8-2.6-5.2 0-1.1.6-2 1.5-2.5L7.2 5.6 4.5 7.3l1.7-3.6C6.7 3 7.8 2.5 9 2.5z'],
+    'loot-box': ['#ffd23f', 'M3 8h18v4H3zM4 13h16v8H4zM11 8h2v13h-2zM12 8C10 4 6 4 7 6.5 7.6 8 12 8 12 8zm0 0c2-4 6-4 5-1.5C16.4 8 12 8 12 8z'],
+    'scoop': ['#7dd3fc', 'M7 9.5a5 5 0 0 1 10 0zM7 11h10l-5 11z'],
+    'watch': ['#e5c07b', 'M9 2h6l1 4H8zM8 18h8l-1 4H9zM12 6a6 6 0 1 1 0 12 6 6 0 0 1 0-12zm-.8 2.5v4.2l3 1.8.8-1.2-2.4-1.4V8.5z'],
+    'lab': ['#a3e635', 'M9 2h6v2h-1v5l5.5 9.5A2.3 2.3 0 0 1 17.5 22h-11a2.3 2.3 0 0 1-2-3.5L10 9V4H9z'],
+    'meditation': ['#4cc9f0', 'M12 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM8 9h8l2 6h3v2h-5l-1-3-1 4h-4l-1-4-1 3H3v-2h3z'],
+    'underwater': ['#2a9df4', 'M12 3c5 0 9 4 9 9l-4 8H7l-4-8c0-5 4-9 9-9zm-1 4v11h2V7zM7.5 9l2 9 1.6-.4-2-9zm9 0-1.6-.4-2 9 1.6.4z'],
+    'mine': ['#ffffff', 'M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+    'default': ['#9aa4b2', 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z']
+  };
+  const CUSTOM_BY_TYPE = { 'yellow-loot-box': 'loot-box', 'scoop-container': 'scoop', 'luxury-watch': 'watch', 'kitty-litter-lab': 'lab' };
+  const CUSTOM_BY_KIND = { flamingo: 'flamingo', meditation: 'meditation', underwater: 'underwater' };
+
+  function iconFor(l, catId) {
+    if (catId === 'legendary-weapon') return 'legendary-weapon';
+    const s = slug(l.type);
+    if (PIN_TYPES.has(s)) return s;
+    if (TYPE_ALIAS[s] && PIN_TYPES.has(TYPE_ALIAS[s])) return TYPE_ALIAS[s];
+    if (CUSTOM_BY_TYPE[s]) return 'c-' + CUSTOM_BY_TYPE[s];
+    if (CUSTOM_BY_KIND[l.kind]) return 'c-' + CUSTOM_BY_KIND[l.kind];
+    if (KIND_PIN[l.kind] && PIN_TYPES.has(KIND_PIN[l.kind])) return KIND_PIN[l.kind];
+    return 'c-default';
+  }
+
+  function blipCanvas() {
+    const cv = document.createElement('canvas');
+    cv.width = PIN_W; cv.height = PIN_H;
+    return [cv, cv.getContext('2d')];
+  }
+  function drawBlipShape(g, fill) {
+    g.beginPath();
+    g.moveTo(14, 4); g.lineTo(42, 4); g.quadraticCurveTo(52, 4, 52, 14); g.lineTo(52, 40);
+    g.quadraticCurveTo(52, 50, 42, 50); g.lineTo(34, 50); g.lineTo(28, 60); g.lineTo(22, 50); g.lineTo(14, 50);
+    g.quadraticCurveTo(4, 50, 4, 40); g.lineTo(4, 14); g.quadraticCurveTo(4, 4, 14, 4); g.closePath();
+    g.fillStyle = fill; g.fill();
+    g.lineWidth = 3.5; g.strokeStyle = '#151922'; g.stroke();
+  }
+  function customBlip(key) {
+    const [fill, glyph] = CUSTOM[key] || CUSTOM.default;
+    const [cv, g] = blipCanvas();
+    drawBlipShape(g, fill);
+    g.save();
+    g.translate(11, 10); g.scale(1.42, 1.42); // 24x24 glyph centred in the blip body
+    g.fillStyle = '#151922';
+    g.fill(new Path2D(glyph), 'evenodd');
+    g.restore();
+    return cv;
+  }
+  function legendaryBlip(weaponImg) {
+    const [cv, g] = blipCanvas();
+    if (weaponImg) g.drawImage(weaponImg, 0, 0, PIN_W, PIN_H); else drawBlipShape(g, '#ffb020');
+    g.beginPath(); g.arc(46, 10, 9, 0, Math.PI * 2);
+    g.fillStyle = '#ffc21a'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#151922'; g.stroke();
+    g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#151922'; g.fillText('★', 46, 11);
+    return cv;
+  }
+  const loadImg = url => new Promise((res, rej) => {
+    const i = new Image(); i.crossOrigin = 'anonymous';
+    i.onload = () => res(i); i.onerror = () => rej(new Error('icon ' + url)); i.src = url;
+  });
+
+  const iconUrls = new Map(); // icon key -> URL usable in <img> (sidebar, popups, search results)
+  async function registerIcons(keys) {
+    const remote = [...keys].filter(k => !k.startsWith('c-') && k !== 'legendary-weapon');
+    if (keys.has('legendary-weapon')) remote.push('weapon-spawn');
+    const loaded = new Map();
+    await Promise.all([...new Set(remote)].map(k => loadImg(pinImgUrl(k)).then(img => loaded.set(k, img)).catch(() => {})));
+    for (const k of keys) {
+      let src;
+      if (k === 'legendary-weapon') src = legendaryBlip(loaded.get('weapon-spawn'));
+      else if (k.startsWith('c-')) src = customBlip(k.slice(2));
+      else src = loaded.get(k) || customBlip('default');
+      if (map.hasImage(k)) map.removeImage(k);
+      const data = src instanceof HTMLCanvasElement ? src.getContext('2d').getImageData(0, 0, src.width, src.height) : src;
+      map.addImage(k, data, { pixelRatio: 2 });
+      iconUrls.set(k, src instanceof HTMLCanvasElement ? src.toDataURL() : pinImgUrl(k));
+    }
+  }
+  function iconImg(key, cls) {
+    const img = document.createElement('img');
+    img.className = cls;
+    img.alt = '';
+    img.src = iconUrls.get(key) || iconUrls.get('c-default') || '';
+    return img;
   }
 
   function pinFromSource(l, idx) {
     const f = CFG.featured.find(ff => { try { return ff.match(l); } catch { return false; } });
     const catId = f ? f.id : (cats.has(l.kind) ? l.kind : 'other');
     return {
-      idx, id: String(l.id ?? 'p' + idx), cat: catId,
+      idx, id: String(l.id ?? 'p' + idx), cat: catId, icon: iconFor(l, catId),
       x: +l.x, y: +l.y,
       name: String(l.name || l.type || 'Unnamed'),
       type: l.type ? String(l.type) : '',
@@ -141,7 +249,7 @@
   }
 
   function pinFromCustom(m, idx) {
-    return { idx, id: m.id, cat: 'mine', x: m.x, y: m.y, name: m.name, type: 'My marker', desc: m.desc || '', area: '', shot: '', conf: '', custom: true };
+    return { idx, id: m.id, cat: 'mine', icon: 'c-mine', x: m.x, y: m.y, name: m.name, type: 'My marker', desc: m.desc || '', area: '', shot: '', conf: '', custom: true };
   }
 
   function rebuildPins(sourceLocs) {
@@ -152,6 +260,10 @@
     pins.forEach((p, i) => { p.idx = i; p.s = `${p.name} ${p.type} ${p.desc} ${p.area}`.toLowerCase(); });
     cats.forEach(c => { c.count = 0; });
     pins.forEach(p => { cats.get(p.cat).count++; });
+    // Each category shows its most common blip in the sidebar.
+    const tally = new Map();
+    pins.forEach(p => { const t = tally.get(p.cat) || new Map(); t.set(p.icon, (t.get(p.icon) || 0) + 1); tally.set(p.cat, t); });
+    tally.forEach((t, id) => { cats.get(id).iconKey = [...t].sort((a, b) => b[1] - a[1])[0][0]; });
     buildFeatures();
   }
 
@@ -161,7 +273,7 @@
       features: pins.map(p => ({
         type: 'Feature',
         id: p.idx,
-        properties: { i: p.idx, cat: p.cat, s: p.s, c: state.collected.has(p.id) ? 1 : 0, r: cats.get(p.cat).featured ? 1 : 0 },
+        properties: { i: p.idx, cat: p.cat, icon: p.icon, s: p.s, c: state.collected.has(p.id) ? 1 : 0, r: cats.get(p.cat).featured ? 1 : 0 },
         geometry: { type: 'Point', coordinates: toLL(p.x, p.y) }
       }))
     };
@@ -198,7 +310,7 @@
     btn.className = 'cat' + (compact ? ' compact' : '') + (state.visible.has(cat.id) ? '' : ' off');
     btn.style.setProperty('--c', cat.colour);
     btn.innerHTML = `<span class="cat-icon"></span><span class="cat-name"></span><span class="cat-count">${c}/${n}</span><i class="cat-bar" style="width:${n ? (c / n) * 100 : 0}%"></i>`;
-    btn.querySelector('.cat-icon').textContent = cat.icon || '•';
+    btn.querySelector('.cat-icon').appendChild(iconImg(cat.iconKey || 'c-default', 'blip'));
     btn.querySelector('.cat-name').textContent = cat.name;
     btn.addEventListener('click', () => {
       if (state.visible.has(cat.id)) state.visible.delete(cat.id); else state.visible.add(cat.id);
@@ -268,7 +380,7 @@
       const b = document.createElement('button');
       b.className = 'result' + (state.collected.has(p.id) ? ' done' : '');
       b.innerHTML = '<span class="r-icon"></span><span class="r-name"></span><span class="r-cat"></span>';
-      b.querySelector('.r-icon').textContent = cat.icon;
+      b.querySelector('.r-icon').appendChild(iconImg(p.icon, 'blip'));
       b.querySelector('.r-name').textContent = p.name;
       b.querySelector('.r-cat').textContent = p.area || cat.name;
       b.addEventListener('click', () => {
@@ -303,7 +415,7 @@
         <button class="btn primary" data-a="collect"></button>
         <button class="btn" data-a="link">Copy link</button>
       </div>`;
-    root.querySelector('.pp-icon').textContent = cat.icon;
+    root.querySelector('.pp-icon').appendChild(iconImg(p.icon, 'blip'));
     const redundant = !p.type || cat.name.toLowerCase().includes(p.type.toLowerCase().replace(/s$/, ''));
     root.querySelector('.pp-catname').textContent = redundant ? cat.name : `${cat.name} · ${p.type}`;
     root.querySelector('h3').textContent = p.name;
@@ -485,8 +597,23 @@
     if (hit.length) openPin(pins[hit[0].properties.i]);
     else popup.remove();
   });
-  map.on('mouseenter', 'pins', () => { if (!state.addMode) map.getCanvas().style.cursor = 'pointer'; });
-  map.on('mouseleave', 'pins', () => { if (!state.addMode) map.getCanvas().style.cursor = ''; });
+  // Hover tooltip with the location name, like the in-game map.
+  const tip = document.createElement('div');
+  tip.id = 'tip';
+  tip.hidden = true;
+  map.getContainer().appendChild(tip);
+  map.on('mousemove', 'pins', e => {
+    if (!state.addMode) map.getCanvas().style.cursor = 'pointer';
+    const f = e.features && e.features[0];
+    const p = f && pins[f.properties.i];
+    if (!p) return;
+    const done = state.collected.has(p.id);
+    tip.textContent = (done ? '✓ ' : '') + p.name;
+    tip.style.transform = `translate(${e.point.x + 14}px, ${e.point.y - 34}px)`;
+    tip.hidden = false;
+  });
+  map.on('mouseleave', 'pins', () => { if (!state.addMode) map.getCanvas().style.cursor = ''; tip.hidden = true; });
+  map.on('movestart', () => { tip.hidden = true; });
 
   document.addEventListener('keydown', e => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
@@ -513,8 +640,10 @@
     else map.once('style.load', res);
   });
 
-  Promise.all([loadJSON('data/categories.json'), loadJSON('data/locations.json'), loadJSON('data/labels.json').catch(() => []), mapReady])
-    .then(([catData, locs, labels]) => {
+  Promise.all([loadJSON('data/categories.json'), loadJSON('data/locations.json'), loadJSON('data/labels.json').catch(() => []),
+    loadJSON('assets.json').catch(() => ({})), mapReady])
+    .then(async ([catData, locs, labels, assets]) => {
+      PIN_TYPES = new Set((assets.pins && assets.pins.types) || []);
       CFG.featured.forEach(f => addCat({ id: f.id, name: f.name, colour: f.colour, icon: f.icon, group: 'Featured', featured: true }));
       for (const k of catData.kinds || []) {
         addCat({ id: k.key, name: k.name, colour: k.colour || '#999', icon: k.icon || '•', group: k.group || 'Other' });
@@ -525,17 +654,19 @@
       const list = (Array.isArray(locs) ? locs : []).filter(l => Number.isFinite(+l.x) && Number.isFinite(+l.y));
       rebuildPins(list);
 
-      for (const c of cats.values()) if (c.count || c.id === 'mine') map.addImage(c.id, makeIcon(c.colour, c.icon), { pixelRatio: 2 });
+      await registerIcons(new Set(pins.map(p => p.icon).concat('c-mine', 'c-default')));
+      cats.get('mine').iconKey = 'c-mine';
 
       map.addSource('pins', { type: 'geojson', data: fc });
       map.addLayer({
         id: 'pins', type: 'symbol', source: 'pins',
         layout: {
-          'icon-image': ['get', 'cat'],
+          'icon-image': ['get', 'icon'],
+          'icon-anchor': 'bottom',
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           'symbol-sort-key': ['get', 'r'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 2.5, 0.42, 4, 0.6, 6, 0.85, 9, 1.05]
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.6, 4, 0.8, 6, 0.95, 8, 1.1]
         },
         paint: { 'icon-opacity': ['case', ['==', ['get', 'c'], 1], 0.3, 1] }
       });

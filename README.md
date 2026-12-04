@@ -21,6 +21,9 @@ https://github.com/rolux/gtadb.org) and point `tileStyles.realistic.url` in `dat
 
 ## Features
 - Real game map in 3 styles: Realistic (in-game look), Day and Night
+- Flat GTA-style map blips: the source's 67 CC BY pin icons, plus hand-drawn blips in the same style for
+  types without one (cocaine flamingos, loot boxes, watches…). Legendary weapons get a gold ★ badge.
+  Hover a blip to see its name. The type-to-icon mapping is in `js/app.js` (`TYPE_ALIAS`, `KIND_PIN`, `CUSTOM`).
 - 9 featured categories (on by default) + every other category grouped and collapsible
 - Click a pin: description, screenshot, area, in-game X/Y, **Mark collected**, copy link (`#<id>`)
 - Progress per category and overall, saved in the browser; "Hide collected"

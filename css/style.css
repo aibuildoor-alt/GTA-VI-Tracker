@@ -91,7 +91,17 @@ h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing
   width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
   background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c);
 }
-.cat-icon { font-size: 16px; line-height: 1; }
+.cat-icon { font-size: 16px; line-height: 1; background: none !important; }
+.blip { display: block; width: 22px; height: auto; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
+.cat.compact .blip { width: 18px; }
+.cat.off .blip { filter: grayscale(1); }
+.r-icon .blip { width: 16px; }
+.pp-icon .blip { width: 18px; }
+#tip {
+  position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; white-space: nowrap;
+  padding: 5px 9px; border-radius: 6px; background: rgba(28, 32, 42, .94); color: #fff;
+  font-size: 12.5px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.35);
+}
 .cat.compact { grid-template-columns: 24px 1fr auto; padding: 5px 8px; border-radius: 8px; gap: 8px; font-size: 13px; }
 .cat.compact .cat-icon { width: 24px; height: 24px; font-size: 13px; border-radius: 6px; }
 .cat.compact .cat-name { font-weight: 500; }
