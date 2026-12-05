@@ -26,7 +26,8 @@
     collected: new Set(store.get('collected', [])),
     visible: new Set(store.get('visible', CFG.featured.map(f => f.id).concat('mine'))),
     custom: store.get('custom', []),
-    hideCollected: store.get('hideCollected', false),
+    // 'all' | 'todo' (not collected yet) | 'done' (collected only); migrates the old "Hide collected" switch
+    show: store.get('show', store.get('hideCollected', false) ? 'todo' : 'all'),
     showLabels: store.get('showLabels', true),
     tiles: store.get('tileStyle', CFG.defaultTiles),
     openGroups: new Set(store.get('openGroups', [])),
@@ -293,7 +294,8 @@
     const f = ['all'];
     if (q) f.push(['in', q, ['get', 's']]);
     else f.push(['in', ['get', 'cat'], ['literal', [...state.visible]]]);
-    if (state.hideCollected) f.push(['!=', ['get', 'c'], 1]);
+    if (state.show === 'todo') f.push(['!=', ['get', 'c'], 1]);
+    if (state.show === 'done') f.push(['==', ['get', 'c'], 1]);
     map.setFilter('pins', f);
   }
 
@@ -490,9 +492,61 @@
     saveVisible(); applyFilter(); renderSidebar();
   });
 
-  const hideCollected = $('#hide-collected');
-  hideCollected.checked = state.hideCollected;
-  hideCollected.addEventListener('change', () => { state.hideCollected = hideCollected.checked; store.set('hideCollected', state.hideCollected); applyFilter(); });
+  const showBtns = document.querySelectorAll('#collected-filter button');
+  const paintShow = () => showBtns.forEach(b => b.classList.toggle('on', b.dataset.show === state.show));
+  showBtns.forEach(b => b.addEventListener('click', () => {
+    state.show = b.dataset.show;
+    store.set('show', state.show);
+    paintShow();
+    applyFilter();
+  }));
+  paintShow();
+
+  // ---------- progress backup ----------
+  function saveFile(name, obj) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+    a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  $('#backup-save').addEventListener('click', () => {
+    const day = new Date().toISOString().slice(0, 10);
+    saveFile(`leonida-progress-${day}.json`, {
+      app: 'leonida-state-map', version: 1, exported: new Date().toISOString(),
+      collected: [...state.collected], custom: state.custom
+    });
+  });
+
+  $('#backup-load').addEventListener('change', async ev => {
+    const file = ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { alert('That file isn’t a valid backup.'); return; }
+    if (!data || data.app !== 'leonida-state-map' || !Array.isArray(data.collected)) { alert('That file isn’t a Leonida State backup.'); return; }
+
+    const ids = data.collected.filter(id => typeof id === 'string' && id.length < 200);
+    const known = new Set(state.custom.map(m => m.id));
+    const markers = (Array.isArray(data.custom) ? data.custom : []).filter(m =>
+      m && typeof m.id === 'string' && typeof m.name === 'string' && Number.isFinite(+m.x) && Number.isFinite(+m.y) && !known.has(m.id)
+    ).map(m => ({ id: m.id.slice(0, 60), name: m.name.slice(0, 80), desc: String(m.desc || '').slice(0, 400), x: +m.x, y: +m.y }));
+    const newIds = ids.filter(id => !state.collected.has(id));
+
+    if (!confirm(`Load this backup?\n\n• ${newIds.length} collected item(s) will be added\n• ${markers.length} marker(s) will be added\n\nNothing you already have is removed.`)) return;
+    newIds.forEach(id => state.collected.add(id));
+    store.set('collected', [...state.collected]);
+    if (markers.length) {
+      state.custom.push(...markers);
+      store.set('custom', state.custom);
+      state.visible.add('mine'); saveVisible();
+      rebuildPins();
+    } else {
+      buildFeatures();
+    }
+    applyFilter(); renderSidebar(); renderResults();
+  });
 
   const showLabels = $('#show-labels');
   showLabels.checked = state.showLabels;

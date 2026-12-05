@@ -1,4 +1,4 @@
-# Leonida Map — GTA VI interactive map (fan-made)
+# Leonida State — GTA VI interactive map (fan-made)
 
 A MapLibre map of every known GTA VI location: store robberies, jewelry stores, cocaine flamingos,
 collectible cards, legendary/unique weapons, standout vehicles, hidden packages, safes and ~40 more categories.

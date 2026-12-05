@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Leonida Map — GTA VI Interactive Map</title>
+  <title>Leonida State — GTA VI Interactive Map</title>
+  <link rel="icon" type="image/jpeg" href="img/logo-gta6.jpg">
   <meta name="description" content="Unofficial GTA VI interactive map: every store robbery, jewelry store, cocaine flamingo, collectible card, legendary weapon, standout vehicle and more.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,9 +15,9 @@
 <body>
   <aside id="sidebar">
     <header class="brand">
-      <div class="logo">VI</div>
+      <img class="logo" src="img/logo-gta6.jpg" alt="" width="50" height="50">
       <div>
-        <h1>Leonida Map</h1>
+        <h1>Leonida State</h1>
         <p>Unofficial GTA VI interactive map</p>
       </div>
     </header>
@@ -53,7 +54,11 @@
     <section>
       <h2>Options</h2>
       <div class="segmented" id="tile-styles" role="group" aria-label="Map style"></div>
-      <label class="switch"><input id="hide-collected" type="checkbox"><span></span>Hide collected</label>
+      <div class="segmented" id="collected-filter" role="group" aria-label="Show locations">
+        <button data-show="all">All</button>
+        <button data-show="todo">To find</button>
+        <button data-show="done">Found</button>
+      </div>
       <label class="switch"><input id="show-labels" type="checkbox" checked><span></span>Show area names</label>
     </section>
 
@@ -63,6 +68,15 @@
       <div class="btn-grid">
         <button id="add-mode" class="btn">+ Add marker</button>
         <button id="export" class="btn">Export mine</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Progress backup</h2>
+      <p class="hint">Save what you've collected (and your markers) to a file, then load it on another browser or device.</p>
+      <div class="btn-grid">
+        <button id="backup-save" class="btn">⬇ Save backup</button>
+        <label class="btn">⬆ Load backup<input id="backup-load" type="file" accept=".json,application/json" hidden></label>
         <button id="reset" class="btn danger">Reset progress</button>
       </div>
     </section>
