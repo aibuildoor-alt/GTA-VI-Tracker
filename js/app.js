@@ -24,7 +24,10 @@
 
   const state = {
     collected: new Set(store.get('collected', [])),
-    visible: new Set(store.get('visible', CFG.featured.map(f => f.id).concat('mine'))),
+    visible: new Set(store.get('visible', CFG.featured.filter(f => !f.off).map(f => f.id).concat('mine'))),
+    hiddenTypes: new Set(store.get('hiddenTypes', [])), // "category|type" pairs switched off inside a category
+    size: store.get('size', 1),
+    spoilers: store.get('spoilers', false),
     custom: store.get('custom', []),
     // 'all' | 'todo' (not collected yet) | 'done' (collected only); migrates the old "Hide collected" switch
     show: store.get('show', store.get('hideCollected', false) ? 'todo' : 'all'),
@@ -131,10 +134,13 @@
     'car-meet': 'standout-vehicle', 'wyman-car': 'standout-vehicle',
     'easter-egg': 'landmark', 'city-town': 'landmark', 'shipwreck': 'treasure',
     'waink-noflusher': 'waink-curiosity', 'gang-compound': 'gang-operation', 'parachuting': 'base-jump',
+    'doubloon': 'treasure', 'gold-doubloon': 'treasure', 'target-deck': 'shooting-range',
     'comics': 'magazine', 'comic': 'magazine', 'style-magazine': 'magazine',
     'clothing-pickups': 'clothing', 'armor-spawn': 'weapon-spawn', 'basketball-hoop': 'basketball', 'fishing-spot': 'fishing'
   };
   const KIND_PIN = {
+    kittylab: 'kitty-litter-lab', watch: 'luxury-watch', loot: 'yellow-loot-box', doubloon: 'treasure',
+    easteregg: 'easter-egg', scoop: 'scoop-container', bret: 'shooting-range', clothing: 'clothing', spawn: 'vehicle-spawn',
     weapon: 'weapon-spawn', card: 'collectible-card', hoop: 'basketball', fishing: 'fishing', basejump: 'base-jump',
     magazine: 'magazine', playlist: 'playlist', bottle: 'message-bottle', mural: 'mural', gang: 'gang-operation',
     food: 'street-food', transport: 'public-transport', package: 'hidden-package', bridge: 'under-the-bridge',
@@ -155,10 +161,12 @@
     'meditation': ['#4cc9f0', 'M12 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM8 9h8l2 6h3v2h-5l-1-3-1 4h-4l-1-4-1 3H3v-2h3z'],
     'underwater': ['#2a9df4', 'M12 3c5 0 9 4 9 9l-4 8H7l-4-8c0-5 4-9 9-9zm-1 4v11h2V7zM7.5 9l2 9 1.6-.4-2-9zm9 0-1.6-.4-2 9 1.6.4z'],
     'mine': ['#ffffff', 'M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+    'paw': ['#b7e07a', 'M12 11c3 0 6 3.6 6 6.6 0 1.9-1.3 2.9-2.9 2.9-1.2 0-2-.6-3.1-.6s-1.9.6-3.1.6C7.3 20.500 6 19.500 6 17.600 6 14.600 9 11 12 11zM5 8.500a2 2.500 0 1 1 0 5 2 2.500 0 0 1 0-5zm14 0a2 2.500 0 1 1 0 5 2 2.500 0 0 1 0-5zM9 3.500a2 2.700 0 1 1 0 5.400 2 2.700 0 0 1 0-5.400zm6 0a2 2.700 0 1 1 0 5.400 2 2.700 0 0 1 0-5.400z'],
+    'keypad': ['#8ab4ff', 'M5 3h14v18H5zM7 5v3h10V5zM7.500 10v2h2v-2zm3.500 0v2h2v-2zm3.500 0v2h2v-2zm-7 3.500v2h2v-2zm3.500 0v2h2v-2zm3.500 0v2h2v-2zm-7 3.500v2h2v-2zm3.500 0v2h2v-2zm3.500 0v2h2v-2z'],
     'default': ['#9aa4b2', 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z']
   };
   const CUSTOM_BY_TYPE = { 'yellow-loot-box': 'loot-box', 'scoop-container': 'scoop', 'luxury-watch': 'watch', 'kitty-litter-lab': 'lab' };
-  const CUSTOM_BY_KIND = { flamingo: 'flamingo', meditation: 'meditation', underwater: 'underwater' };
+  const CUSTOM_BY_KIND = { flamingo: 'flamingo', meditation: 'meditation', underwater: 'underwater', animal: 'paw', door: 'keypad' };
 
   function iconFor(l, catId) {
     if (catId === 'legendary-weapon') return 'legendary-weapon';
@@ -253,6 +261,46 @@
     return { idx, id: m.id, cat: 'mine', icon: 'c-mine', x: m.x, y: m.y, name: m.name, type: 'My marker', desc: m.desc || '', area: '', shot: '', conf: '', custom: true };
   }
 
+  // Extra lists (data/extra.js) use game coordinates; turn them into the main source's record shape.
+  function extraLocations(ex) {
+    if (!ex) return [];
+    const out = [];
+    const add = (kind, type, name, gx, gy, description) => out.push({
+      id: `x-${kind}-${slug(name)}-${gx}_${gy}`, kind, type, name, description, x: (gx + 16384) / 32, y: (16384 - gy) / 32
+    });
+    const pairs = (flat, fn) => { for (let i = 0; i < flat.length; i += 2) fn(flat[i], flat[i + 1]); };
+    for (const [name, flat] of Object.entries(ex.animals || {})) {
+      pairs(flat, (x, y) => add('animal', name, name, x, y, 'This animal can appear around here.'));
+    }
+    for (const [cls, models] of Object.entries(ex.vehicles || {})) {
+      for (const [name, flat] of Object.entries(models)) pairs(flat, (x, y) => add('spawn', cls, name, x, y, 'This vehicle can appear here. It is not always there.'));
+    }
+    for (const [name, code, x, y] of ex.doors || []) add('door', 'Keypad door', name || 'Keypad door', x, y, code ? `Door code: ${code}` : '');
+    return out;
+  }
+  const loadExtra = () => new Promise(res => {
+    const el = document.createElement('script');
+    el.src = 'data/extra.js';
+    el.onload = () => res(window.MAP_EXTRA);
+    el.onerror = () => res(null); // the map still works without the extra lists
+    document.head.appendChild(el);
+  });
+
+  const typeKey = p => p.cat + '|' + (p.type || 'Other');
+  let stats = new Map(); // category id -> { n, c, types: Map(type -> [collected, total]) }
+  function computeStats() {
+    stats = new Map();
+    for (const p of pins) {
+      let st = stats.get(p.cat);
+      if (!st) stats.set(p.cat, st = { n: 0, c: 0, types: new Map() });
+      const got = state.collected.has(p.id) ? 1 : 0;
+      st.n++; st.c += got;
+      const t = st.types.get(p.type || 'Other') || [0, 0];
+      t[0] += got; t[1]++;
+      st.types.set(p.type || 'Other', t);
+    }
+  }
+
   function rebuildPins(sourceLocs) {
     if (sourceLocs) pins = sourceLocs.map(pinFromSource);
     else pins = pins.filter(p => !p.custom);
@@ -274,7 +322,7 @@
       features: pins.map(p => ({
         type: 'Feature',
         id: p.idx,
-        properties: { i: p.idx, cat: p.cat, icon: p.icon, s: p.s, c: state.collected.has(p.id) ? 1 : 0, r: cats.get(p.cat).featured ? 1 : 0 },
+        properties: { i: p.idx, cat: p.cat, t: typeKey(p), icon: p.icon, s: p.s, c: state.collected.has(p.id) ? 1 : 0, r: cats.get(p.cat).featured ? 1 : 0 },
         geometry: { type: 'Point', coordinates: toLL(p.x, p.y) }
       }))
     };
@@ -284,7 +332,7 @@
 
   function setCollectedFlag(p) {
     fc.features[p.idx].properties.c = state.collected.has(p.id) ? 1 : 0;
-    map.getSource('pins').setData(fc);
+    map.getSource('pins').updateData({ update: [{ id: p.idx, addOrUpdateProperties: [{ key: 'c', value: fc.features[p.idx].properties.c }] }] });
   }
 
   // ---------- filtering ----------
@@ -294,17 +342,21 @@
     const f = ['all'];
     if (q) f.push(['in', q, ['get', 's']]);
     else f.push(['in', ['get', 'cat'], ['literal', [...state.visible]]]);
+    if (!q && state.hiddenTypes.size) f.push(['!', ['in', ['get', 't'], ['literal', [...state.hiddenTypes]]]]);
     if (state.show === 'todo') f.push(['!=', ['get', 'c'], 1]);
     if (state.show === 'done') f.push(['==', ['get', 'c'], 1]);
     map.setFilter('pins', f);
   }
+  // Same rules as applyFilter, for one pin (used by the route planner).
+  function isShown(p) {
+    const q = state.query.trim().toLowerCase();
+    if (q ? !p.s.includes(q) : (!state.visible.has(p.cat) || state.hiddenTypes.has(typeKey(p)))) return false;
+    const done = state.collected.has(p.id);
+    return state.show === 'all' || (state.show === 'done') === done;
+  }
 
   // ---------- sidebar ----------
-  const catStats = id => {
-    let n = 0, c = 0;
-    for (const p of pins) if (p.cat === id) { n++; if (state.collected.has(p.id)) c++; }
-    return [c, n];
-  };
+  const catStats = id => { const st = stats.get(id); return st ? [st.c, st.n] : [0, 0]; };
 
   function catButton(cat, compact) {
     const [c, n] = catStats(cat.id);
@@ -318,10 +370,71 @@
       if (state.visible.has(cat.id)) state.visible.delete(cat.id); else state.visible.add(cat.id);
       saveVisible(); applyFilter(); renderSidebar();
     });
-    return btn;
+    const types = stats.get(cat.id) ? stats.get(cat.id).types : new Map();
+    if (types.size < 2) return btn;
+    const row = document.createElement('div');
+    row.className = 'cat-row';
+    const open = openTypes.has(cat.id);
+    const more = document.createElement('button');
+    more.className = 'cat-more' + (open ? ' open' : '');
+    more.textContent = '▾';
+    more.setAttribute('aria-label', `${cat.name}: show the list`);
+    more.setAttribute('aria-expanded', open);
+    more.addEventListener('click', () => { if (open) openTypes.delete(cat.id); else openTypes.add(cat.id); renderSidebar(); });
+    row.append(btn, more);
+    if (open) row.appendChild(typeList(cat, types));
+    return row;
+  }
+
+  // The list inside a category: card sets, vehicle classes, animals...
+  const openTypes = new Set();
+  function typeList(cat, types) {
+    const box = document.createElement('div');
+    box.className = 'types';
+    box.dataset.cat = cat.id;
+    const key = t => cat.id + '|' + t;
+    const done = () => { store.set('hiddenTypes', [...state.hiddenTypes]); saveVisible(); applyFilter(); renderSidebar(); };
+    const bar = document.createElement('div');
+    bar.className = 'g-actions';
+    for (const [label, on] of [['Show all', true], ['Hide all', false]]) {
+      const b = document.createElement('button');
+      b.className = 'link';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        for (const t of types.keys()) { if (on) state.hiddenTypes.delete(key(t)); else state.hiddenTypes.add(key(t)); }
+        if (on) state.visible.add(cat.id);
+        done();
+      });
+      bar.appendChild(b);
+    }
+    box.appendChild(bar);
+    const catOn = state.visible.has(cat.id);
+    for (const [t, [c, n]] of [...types].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const on = catOn && !state.hiddenTypes.has(key(t));
+      const b = document.createElement('button');
+      b.className = 'type' + (on ? ' on' : '');
+      b.setAttribute('aria-pressed', on);
+      b.innerHTML = '<i></i><span></span><em></em>';
+      b.querySelector('span').textContent = t;
+      b.querySelector('em').textContent = `${c}/${n}`;
+      b.addEventListener('click', () => {
+        if (!catOn) { // the category is off: picking one item shows only that item
+          for (const o of types.keys()) state.hiddenTypes.add(key(o));
+          state.hiddenTypes.delete(key(t));
+          state.visible.add(cat.id);
+        } else if (on) state.hiddenTypes.add(key(t));
+        else state.hiddenTypes.delete(key(t));
+        done();
+      });
+      box.appendChild(b);
+    }
+    return box;
   }
 
   function renderSidebar() {
+    computeStats();
+    const scrolls = new Map([...document.querySelectorAll('.types')].map(e => [e.dataset.cat, e.scrollTop]));
+    const sideTop = $('#sidebar').scrollTop;
     const featured = [...cats.values()].filter(c => c.featured && c.count);
     const ul = $('#featured');
     ul.innerHTML = '';
@@ -364,6 +477,8 @@
       for (const cat of list) { const li = document.createElement('li'); li.appendChild(catButton(cat, true)); gul.appendChild(li); }
       groupsEl.appendChild(det);
     }
+    document.querySelectorAll('.types').forEach(e => { e.scrollTop = scrolls.get(e.dataset.cat) || 0; });
+    $('#sidebar').scrollTop = sideTop;
   }
 
   const resultsEl = $('#results');
@@ -421,13 +536,16 @@
     const redundant = !p.type || cat.name.toLowerCase().includes(p.type.toLowerCase().replace(/s$/, ''));
     root.querySelector('.pp-catname').textContent = redundant ? cat.name : `${cat.name} · ${p.type}`;
     root.querySelector('h3').textContent = p.name;
-    if (p.desc) { const d = root.querySelector('.pp-desc'); d.textContent = p.desc; d.hidden = false; }
+    if (p.desc) { const d = root.querySelector('.pp-desc'); d.textContent = p.desc; d.hidden = false; d.addEventListener('click', () => root.classList.add('reveal')); }
     const shot = screenshotUrl(p.shot);
     if (shot) {
       const box = root.querySelector('.pp-shot'), img = box.querySelector('img');
       img.src = shot; img.alt = p.name; box.hidden = false;
       img.addEventListener('error', () => { box.hidden = true; });
-      img.addEventListener('click', () => window.open(shot, '_blank', 'noopener'));
+      img.addEventListener('click', () => {
+        if (state.spoilers && !root.classList.contains('reveal')) { root.classList.add('reveal'); return; }
+        $('#photo img').src = shot; $('#photo img').alt = p.name; $('#photo').showModal();
+      });
     }
     const meta = root.querySelector('.pp-meta');
     const addMeta = (text, cls = '') => { const s = document.createElement('span'); s.className = cls; s.textContent = text; meta.appendChild(s); };
@@ -473,6 +591,7 @@
     store.set('collected', [...state.collected]);
     setCollectedFlag(p);
     renderSidebar();
+    paintRoute();
   }
 
   // ---------- controls ----------
@@ -571,7 +690,7 @@
     map.removeLayer('tiles');
     map.removeSource('tiles');
     map.addSource('tiles', tileSource(key));
-    map.addLayer(tileLayer, map.getLayer('pins') ? 'pins' : undefined);
+    map.addLayer(tileLayer, map.getLayer('route-case') ? 'route-case' : undefined);
     map.setPaintProperty('bg', 'background-color', STYLES[key].background);
     paintSeg();
   }
@@ -584,6 +703,153 @@
     buildFeatures(); renderSidebar(); renderResults();
     popup.remove();
   });
+
+  $('#photo').addEventListener('click', () => $('#photo').close());
+
+  const spoilers = $('#hide-spoilers');
+  spoilers.checked = state.spoilers;
+  const applySpoilers = () => document.body.classList.toggle('no-spoilers', state.spoilers);
+  spoilers.addEventListener('change', () => { state.spoilers = spoilers.checked; store.set('spoilers', state.spoilers); applySpoilers(); });
+  applySpoilers();
+
+  const iconSize = () => ['interpolate', ['linear'], ['zoom'], 2, 0.6 * state.size, 4, 0.8 * state.size, 6, 0.95 * state.size, 8, 1.1 * state.size];
+  const sizeBtns = document.querySelectorAll('#marker-size button');
+  const paintSize = () => sizeBtns.forEach(b => b.classList.toggle('on', +b.dataset.size === state.size));
+  sizeBtns.forEach(b => b.addEventListener('click', () => {
+    state.size = +b.dataset.size;
+    store.set('size', state.size);
+    paintSize();
+    if (map.getLayer('pins')) map.setLayoutProperty('pins', 'icon-size', iconSize());
+  }));
+  paintSize();
+
+  // ---------- route planner ----------
+  // Orders the shown, not-yet-found pins into a short path: nearest neighbour, then 2-opt clean-up.
+  const route = { stops: [], at: 0, start: null };
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function orderStops(start, list, max) {
+    const left = list.slice(), path = [start];
+    while (left.length && path.length <= max) {
+      const last = path[path.length - 1];
+      let bi = 0, bd = Infinity;
+      left.forEach((p, i) => { const d = dist(last, p); if (d < bd) { bd = d; bi = i; } });
+      path.push(left.splice(bi, 1)[0]);
+    }
+    for (let pass = 0, better = true; better && pass < 30; pass++) {
+      better = false;
+      for (let i = 1; i < path.length - 1; i++) {
+        for (let k = i + 1; k < path.length; k++) {
+          const a = path[i - 1], b = path[i], c = path[k], d = path[k + 1];
+          const gain = dist(a, b) + (d ? dist(c, d) : 0) - dist(a, c) - (d ? dist(b, d) : 0);
+          if (gain > 1e-6) { path.splice(i, k - i + 1, ...path.slice(i, k + 1).reverse()); better = true; }
+        }
+      }
+    }
+    return path.slice(1);
+  }
+  function planRoute(from) {
+    if (!map.getSource('route')) return;
+    const b = map.getBounds();
+    const list = pins.filter(p => isShown(p) && !state.collected.has(p.id) && b.contains(toLL(p.x, p.y)));
+    if (!list.length) { note('Nothing left to find in this view. Zoom out or turn on a category.'); return; }
+    const [x, y] = fromLL(from || map.getCenter());
+    route.start = { x, y };
+    route.stops = orderStops(route.start, list, +$('#route-max').value);
+    route.at = 0;
+    popup.remove();
+    document.body.classList.remove('sidebar-open');
+    paintRoute();
+    note(`Route ready: ${route.stops.length} stop${route.stops.length === 1 ? '' : 's'}` + (list.length > route.stops.length ? ` (closest of ${list.length.toLocaleString()})` : ''));
+  }
+  function clearRoute() { route.stops = []; route.at = 0; route.start = null; paintRoute(); }
+  function paintRoute() {
+    const src = map.getSource('route');
+    if (!src) return;
+    const on = route.stops.length > 0;
+    const pt = p => toLL(p.x, p.y);
+    const line = (kind, pts) => ({ type: 'Feature', properties: { kind }, geometry: { type: 'LineString', coordinates: pts.map(pt) } });
+    const all = on ? [route.start, ...route.stops] : [];
+    const fs = [];
+    if (on && route.at > 0) fs.push(line('done', all.slice(0, route.at + 1)));
+    if (on) {
+      fs.push(line('todo', all.slice(route.at)));
+      fs.push({ type: 'Feature', properties: { kind: 'now' }, geometry: { type: 'Point', coordinates: pt(route.stops[route.at]) } });
+    }
+    src.setData({ type: 'FeatureCollection', features: fs });
+    $('#route-bar').hidden = !on;
+    if (!on) return;
+    const p = route.stops[route.at];
+    let len = 0;
+    for (let i = route.at + 1; i < all.length; i++) len += dist(all[i - 1], all[i]) * 32;
+    $('#route-count').textContent = `Stop ${route.at + 1} of ${route.stops.length} · ${(len / 1000).toFixed(1)} km left`;
+    $('#route-name').textContent = p.name;
+    $('#route-found').textContent = state.collected.has(p.id) ? '✓ Found' : 'Found it';
+    $('#route-prev').disabled = route.at === 0;
+    $('#route-next').disabled = route.at === route.stops.length - 1;
+  }
+  function goStop(i) {
+    if (i < 0 || i >= route.stops.length) return;
+    route.at = i;
+    paintRoute();
+    openPin(route.stops[i], true);
+  }
+  $('#route-plan').addEventListener('click', () => planRoute());
+  $('#route-prev').addEventListener('click', () => goStop(route.at - 1));
+  $('#route-next').addEventListener('click', () => goStop(route.at + 1));
+  $('#route-name').addEventListener('click', () => goStop(route.at));
+  $('#route-close').addEventListener('click', clearRoute);
+  $('#route-found').addEventListener('click', () => {
+    const p = route.stops[route.at];
+    if (!state.collected.has(p.id)) toggleCollected(p);
+    if (route.at < route.stops.length - 1) goStop(route.at + 1);
+    else { popup.remove(); clearRoute(); note('Route finished. Nice work!'); }
+  });
+
+  let noteTimer;
+  function note(text) {
+    const el = $('#note');
+    el.textContent = text; el.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { el.hidden = true; }, 3200);
+  }
+
+  // ---------- right-click / long-press menu ----------
+  const menu = $('#menu');
+  const closeMenu = () => { menu.hidden = true; };
+  function openMenu(point, lngLat) {
+    if (!map.getLayer('pins')) return;
+    const hit = pinsAt(point)[0];
+    const [x, y] = fromLL(lngLat);
+    const [gx, gy] = gameXY(x, y);
+    const items = [];
+    if (hit) items.push([state.collected.has(hit.id) ? 'Mark as not found' : 'Mark as found', () => { toggleCollected(hit); popup.remove(); }]);
+    items.push(['Start a route here', () => planRoute(lngLat)]);
+    items.push(['Add a marker here', () => openAddForm(lngLat)]);
+    items.push([`Copy X ${gx} · Y ${gy}`, async () => {
+      try { await navigator.clipboard.writeText(`${gx}, ${gy}`); note('Coordinates copied'); } catch { note('Could not copy'); }
+    }]);
+    menu.innerHTML = '';
+    for (const [label, fn] of items) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', () => { closeMenu(); fn(); });
+      menu.appendChild(b);
+    }
+    menu.hidden = false;
+    const box = map.getContainer().getBoundingClientRect();
+    menu.style.left = Math.min(box.left + point.x, window.innerWidth - menu.offsetWidth - 8) + 'px';
+    menu.style.top = Math.min(box.top + point.y, window.innerHeight - menu.offsetHeight - 8) + 'px';
+  }
+  map.on('contextmenu', e => { e.preventDefault(); openMenu(e.point, e.lngLat); });
+  let press, pressedAt = 0;
+  const cancelPress = () => clearTimeout(press);
+  map.on('touchstart', e => {
+    cancelPress();
+    if (e.points.length === 1) press = setTimeout(() => { pressedAt = Date.now(); openMenu(e.point, e.lngLat); }, 550);
+  });
+  for (const ev of ['touchend', 'touchcancel', 'touchmove', 'movestart']) map.on(ev, cancelPress);
+  map.on('movestart', closeMenu);
+  document.addEventListener('pointerdown', e => { if (!menu.contains(e.target)) closeMenu(); });
 
   $('#sidebar-toggle').addEventListener('click', () => document.body.classList.toggle('sidebar-open'));
 
@@ -644,13 +910,37 @@
 
   // ---------- map clicks ----------
   map.on('click', e => {
+    if (Date.now() - pressedAt < 900) return; // the tap that ends a long press
     if (state.addMode) { openAddForm(e.lngLat); return; }
     if (!map.getLayer('pins')) return;
-    const box = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]];
-    const hit = map.queryRenderedFeatures(box, { layers: ['pins'] });
-    if (hit.length) openPin(pins[hit[0].properties.i]);
-    else popup.remove();
+    const hits = pinsAt(e.point);
+    if (!hits.length) { popup.remove(); return; }
+    // Pins sitting (almost) on the same spot as the one clicked: let the user pick.
+    const a = map.project(toLL(hits[0].x, hits[0].y));
+    const same = hits.filter(p => { const b = map.project(toLL(p.x, p.y)); return Math.hypot(a.x - b.x, a.y - b.y) < 9; });
+    if (same.length > 1) openChooser(same); else openPin(hits[0]);
   });
+  function pinsAt(pt) {
+    const box = [[pt.x - 6, pt.y - 6], [pt.x + 6, pt.y + 6]];
+    const seen = new Set(map.queryRenderedFeatures(box, { layers: ['pins'] }).map(f => f.properties.i));
+    return [...seen].map(i => pins[i]);
+  }
+  function openChooser(list) {
+    const root = document.createElement('div');
+    root.className = 'pp pp-pick';
+    root.innerHTML = '<h3></h3><div class="pick-list"></div>';
+    root.querySelector('h3').textContent = `${list.length} things here`;
+    for (const p of list) {
+      const b = document.createElement('button');
+      b.className = 'result' + (state.collected.has(p.id) ? ' done' : '');
+      b.innerHTML = '<span class="r-icon"></span><span class="r-name"></span>';
+      b.querySelector('.r-icon').appendChild(iconImg(p.icon, 'blip'));
+      b.querySelector('.r-name').textContent = p.name;
+      b.addEventListener('click', () => openPin(p));
+      root.lastElementChild.appendChild(b);
+    }
+    popup.setLngLat(toLL(list[0].x, list[0].y)).setDOMContent(root).addTo(map);
+  }
   // Hover tooltip with the location name, like the in-game map.
   const tip = document.createElement('div');
   tip.id = 'tip';
@@ -673,6 +963,7 @@
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (e.key === '/' && !typing) { e.preventDefault(); search.focus(); }
     if (e.key === 'Escape') {
+      closeMenu();
       if (state.addMode) setAddMode(false);
       if (typing) document.activeElement.blur();
     }
@@ -687,7 +978,8 @@
   }
 
   // ---------- boot ----------
-  const loadJSON = path => fetch(SRC + path).then(r => { if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`); return r.json(); });
+  const getJSON = url => fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r.json(); });
+  const loadJSON = path => getJSON(SRC + path).catch(() => getJSON(CFG.sourceFallback + path));
   // Only the style needs to be ready (not every tile), so pins appear as soon as the data arrives.
   const mapReady = new Promise(res => {
     if (map.style && map.style._loaded) res();
@@ -695,22 +987,32 @@
   });
 
   Promise.all([loadJSON('data/categories.json'), loadJSON('data/locations.json'), loadJSON('data/labels.json').catch(() => []),
-    loadJSON('assets.json').catch(() => ({})), mapReady])
-    .then(async ([catData, locs, labels, assets]) => {
+    loadJSON('assets.json').catch(() => ({})), loadExtra(), mapReady])
+    .then(async ([catData, locs, labels, assets, extra]) => {
       PIN_TYPES = new Set((assets.pins && assets.pins.types) || []);
       CFG.featured.forEach(f => addCat({ id: f.id, name: f.name, colour: f.colour, icon: f.icon, group: 'Featured', featured: true }));
       for (const k of catData.kinds || []) {
         addCat({ id: k.key, name: k.name, colour: k.colour || '#999', icon: k.icon || '•', group: k.group || 'Other' });
       }
+      addCat({ id: 'animal', name: 'Animals', colour: '#b7e07a', icon: '', group: 'Animals and vehicles' });
+      addCat({ id: 'spawn', name: 'Everyday vehicles', colour: '#ff8fb5', icon: '', group: 'Animals and vehicles' });
+      addCat({ id: 'door', name: 'Keypad doors and codes', colour: '#8ab4ff', icon: '', group: 'Places' });
       addCat({ id: 'other', name: 'Other', colour: '#888', icon: '•', group: 'Other' });
       addCat({ id: 'mine', name: 'My markers', colour: '#ffffff', icon: '📍', group: 'Featured', featured: true });
 
-      const list = (Array.isArray(locs) ? locs : []).filter(l => Number.isFinite(+l.x) && Number.isFinite(+l.y));
+      const list = (Array.isArray(locs) ? locs : []).filter(l => Number.isFinite(+l.x) && Number.isFinite(+l.y)).concat(extraLocations(extra));
       rebuildPins(list);
+      search.placeholder = `Search ${pins.length.toLocaleString()} locations…  ( / )`;
 
       await registerIcons(new Set(pins.map(p => p.icon).concat('c-mine', 'c-default')));
       cats.get('mine').iconKey = 'c-mine';
 
+      map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      const lineLook = { 'line-cap': 'round', 'line-join': 'round' };
+      map.addLayer({ id: 'route-case', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'todo'], layout: lineLook, paint: { 'line-color': '#0d1117', 'line-width': 7, 'line-opacity': 0.75 } });
+      map.addLayer({ id: 'route-done', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'done'], layout: lineLook, paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-opacity': 0.5 } });
+      map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'todo'], layout: lineLook, paint: { 'line-color': '#ff3d8b', 'line-width': 3.5 } });
+      map.addLayer({ id: 'route-now', type: 'circle', source: 'route', filter: ['==', ['get', 'kind'], 'now'], paint: { 'circle-radius': 13, 'circle-color': '#ff3d8b', 'circle-opacity': 0.35, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
       map.addSource('pins', { type: 'geojson', data: fc });
       map.addLayer({
         id: 'pins', type: 'symbol', source: 'pins',
@@ -720,7 +1022,7 @@
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           'symbol-sort-key': ['get', 'r'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.6, 4, 0.8, 6, 0.95, 8, 1.1]
+          'icon-size': iconSize()
         },
         paint: { 'icon-opacity': ['case', ['==', ['get', 'c'], 1], 0.3, 1] }
       });
@@ -737,7 +1039,7 @@
 
       renderSidebar();
       $('#loading').hidden = true;
-      showBanner(`<strong>${list.length.toLocaleString()} real locations</strong>, loaded live from the community-run <a href="${CFG.sourceRepo}" target="_blank" rel="noopener">${CFG.sourceName}</a>. Some lists (like cocaine flamingos) are still being completed, and new finds appear here automatically.`, 'bannerV2');
+      showBanner(`<strong>New:</strong> plan a route, pick single card sets, and find animals and everyday vehicles. ${list.length.toLocaleString()} locations, and new finds from <a href="${CFG.sourceRepo}" target="_blank" rel="noopener">${CFG.sourceName}</a> appear by themselves.`, 'bannerV3');
 
       const id = decodeURIComponent(location.hash.slice(1));
       const p = id && pins.find(pp => pp.id === id);

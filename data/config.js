@@ -4,7 +4,9 @@
 // (https://github.com/fbritoferreira/gta6), licensed CC BY 4.0. The game world is © Rockstar Games.
 // Because the data is loaded at runtime, new community finds show up automatically.
 window.MAP_CONFIG = {
-  source: 'https://fbritoferreira.github.io/gta6/',
+  source: 'https://gta6.fbritoferreira.com/',
+  // Used only when the address above can't be reached.
+  sourceFallback: 'https://raw.githubusercontent.com/fbritoferreira/gta6/main/public/',
   sourceName: 'Open GTA 6 Map',
   sourceRepo: 'https://github.com/fbritoferreira/gta6',
 
@@ -22,14 +24,14 @@ window.MAP_CONFIG = {
     },
     day: {
       label: '☀ Day',
-      url: 'https://fbritoferreira.github.io/gta6/tiles/day/{z}/{z},{y},{x}.webp',
+      url: 'https://gta6.fbritoferreira.com/tiles/day/{z}/{z},{y},{x}.webp',
       maxzoom: 5,
       background: '#7fb6c9',
       attribution: 'Tiles: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)'
     },
     night: {
       label: '☾ Night',
-      url: 'https://fbritoferreira.github.io/gta6/tiles/night/{z}/{z},{y},{x}.webp',
+      url: 'https://gta6.fbritoferreira.com/tiles/night/{z}/{z},{y},{x}.webp',
       maxzoom: 5,
       background: '#0b1a2a',
       attribution: 'Tiles: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)'
@@ -58,6 +60,15 @@ window.MAP_CONFIG = {
     { id: 'package', name: 'Hidden Packages', icon: '📦', colour: '#c084fc',
       match: l => l.kind === 'package' },
     { id: 'safe', name: 'Safes', icon: '🔐', colour: '#a3a3a3',
-      match: l => l.kind === 'safe' }
+      match: l => l.kind === 'safe' },
+    // `off: true` = listed here, but hidden until switched on (keeps the first view readable).
+    { id: 'bank', name: 'Banks and Vaults', icon: '🏦', colour: '#34d399', off: true,
+      match: l => l.kind === 'bank' },
+    { id: 'watch', name: 'Luxury Watches', icon: '⌚', colour: '#e5c07b', off: true,
+      match: l => l.kind === 'watch' },
+    { id: 'treasure', name: 'Treasures and Doubloons', icon: '🪙', colour: '#fbbf24', off: true,
+      match: l => l.kind === 'treasure' || l.kind === 'doubloon' },
+    { id: 'loot', name: 'Yellow Loot Boxes', icon: '🎁', colour: '#ffd23f', off: true,
+      match: l => l.kind === 'loot' }
   ]
 };

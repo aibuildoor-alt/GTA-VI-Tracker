@@ -23,7 +23,7 @@
     </header>
 
     <div class="search">
-      <input id="search" type="search" placeholder="Search 7,000+ locations…  ( / )" autocomplete="off">
+      <input id="search" type="search" placeholder="Search locations…  ( / )" autocomplete="off">
       <div id="results"></div>
     </div>
 
@@ -33,6 +33,15 @@
         <strong id="overall-count">0 / 0</strong>
       </div>
       <div class="bar"><i id="overall-bar"></i></div>
+    </section>
+
+    <section>
+      <h2>Route planner</h2>
+      <p class="hint">Makes a short path through everything you still have to find in the part of the map you see. Right-click the map (hold on a phone) to start from a spot.</p>
+      <div class="route-row">
+        <label>Stops <select id="route-max"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+        <button id="route-plan" class="btn primary">Plan a route</button>
+      </div>
     </section>
 
     <section>
@@ -59,7 +68,13 @@
         <button data-show="todo">To find</button>
         <button data-show="done">Found</button>
       </div>
+      <div class="segmented" id="marker-size" role="group" aria-label="Icon size">
+        <button data-size="0.75">Small icons</button>
+        <button data-size="1">Normal</button>
+        <button data-size="1.4">Big</button>
+      </div>
       <label class="switch"><input id="show-labels" type="checkbox" checked><span></span>Show area names</label>
+      <label class="switch"><input id="hide-spoilers" type="checkbox"><span></span>Hide spoilers (blur tips and photos)</label>
     </section>
 
     <section>
@@ -84,6 +99,7 @@
     <footer>
       Location data &amp; Day/Night tiles: <a id="src-link" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0), community-sourced.
       Realistic tiles: <a href="https://map.gtadb.org" target="_blank" rel="noopener">GTA VI Map Tiles</a> (CC BY 4.0).
+      Animals, everyday vehicles and keypad doors: data collected by <a href="https://jeanropke.github.io/GTAVIMap/" target="_blank" rel="noopener">GTAVIMap</a>.
       Game world © Rockstar Games. Fan-made, not affiliated with Rockstar Games.
       Built with <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>.
     </footer>
@@ -93,9 +109,22 @@
 
   <main id="map"></main>
 
-  <div id="loading"><div class="spinner"></div><span>Loading 7,000+ locations…</span></div>
+  <div id="loading"><div class="spinner"></div><span>Loading locations…</span></div>
   <div id="coords">X — · Y —</div>
   <div id="mode-pill" hidden>Add mode: click the map to place a marker <kbd>Esc</kbd></div>
+
+  <div id="route-bar" hidden>
+    <div class="route-info"><span id="route-count"></span><button id="route-name"></button></div>
+    <div class="route-btns">
+      <button id="route-prev" class="btn" aria-label="Previous stop">‹</button>
+      <button id="route-found" class="btn primary">Found it</button>
+      <button id="route-next" class="btn" aria-label="Next stop">›</button>
+      <button id="route-close" class="btn" aria-label="Close route">✕</button>
+    </div>
+  </div>
+  <div id="menu" hidden></div>
+  <div id="note" role="status" hidden></div>
+  <dialog id="photo"><img alt=""></dialog>
 
   <div id="banner" hidden>
     <span id="banner-text"></span>
